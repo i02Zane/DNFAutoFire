@@ -176,6 +176,7 @@ mod windows_impl {
     const POLL_INTERVAL_MS: u64 = 200;
     const MAP_REGION_BASE_SIZE: f32 = 24.0;
     const SCALE_BASE_HEIGHT: f32 = 600.0;
+    const TOWN_TAG_ID: u16 = 500;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct DetectionSignature {
@@ -187,8 +188,10 @@ mod windows_impl {
     #[derive(Debug)]
     struct AprilTagRuntime {
         detector: AprilTagDetector,
-        image_cache_1x: AprilTagImageCache,
-        image_cache_2x: AprilTagImageCache,
+        class_image_cache_1x: AprilTagImageCache,
+        class_image_cache_2x: AprilTagImageCache,
+        town_image_cache_1x: AprilTagImageCache,
+        town_image_cache_2x: AprilTagImageCache,
     }
 
     #[derive(Debug, Default)]
@@ -492,7 +495,7 @@ mod windows_impl {
             let region = fixed_detection_region(width, height);
             let map_region = map_icon_region(width, height);
 
-            if !detect_town_icon(raw_data, row_pitch, map_region) {
+            if !detect_town_tag(raw_data, row_pitch, map_region)? {
                 record_detection_result(&self.last_reported, None, 0.0, "notInTown");
                 return Ok(());
             }
@@ -532,9 +535,19 @@ mod windows_impl {
 
         Ok(AprilTagRuntime {
             detector,
-            image_cache_1x: AprilTagImageCache::default(),
-            image_cache_2x: AprilTagImageCache::default(),
+            class_image_cache_1x: AprilTagImageCache::default(),
+            class_image_cache_2x: AprilTagImageCache::default(),
+            town_image_cache_1x: AprilTagImageCache::default(),
+            town_image_cache_2x: AprilTagImageCache::default(),
         })
+    }
+
+    fn detect_town_tag(
+        raw_data: &[u8],
+        row_pitch: usize,
+        region: DetectionRegion,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(detect_town_tag_id(raw_data, row_pitch, region)? == Some(TOWN_TAG_ID))
     }
 
     fn detect_class_index(
@@ -549,8 +562,38 @@ mod windows_impl {
 
             for scale in [1, 2] {
                 let cache = match scale {
-                    1 => &mut runtime.image_cache_1x,
-                    2 => &mut runtime.image_cache_2x,
+                    1 => &mut runtime.class_image_cache_1x,
+                    2 => &mut runtime.class_image_cache_2x,
+                    _ => unreachable!("unsupported AprilTag upscale"),
+                };
+                let image = prepare_apriltag_image(cache, raw_data, row_pitch, region, scale)?;
+                let detections = runtime.detector.detect(image);
+                let best = detections
+                    .into_iter()
+                    .max_by(|a, b| a.decision_margin().total_cmp(&b.decision_margin()));
+                if let Some(best) = best.and_then(|best| u16::try_from(best.id()).ok()) {
+                    return Ok(Some(best));
+                }
+            }
+
+            Ok(None)
+        })
+    }
+
+    fn detect_town_tag_id(
+        raw_data: &[u8],
+        row_pitch: usize,
+        region: DetectionRegion,
+    ) -> Result<Option<u16>, Box<dyn std::error::Error + Send + Sync>> {
+        with_apriltag_runtime(|runtime| {
+            if region.width == 0 || region.height == 0 {
+                return Ok(None);
+            }
+
+            for scale in [1, 2] {
+                let cache = match scale {
+                    1 => &mut runtime.town_image_cache_1x,
+                    2 => &mut runtime.town_image_cache_2x,
                     _ => unreachable!("unsupported AprilTag upscale"),
                 };
                 let image = prepare_apriltag_image(cache, raw_data, row_pitch, region, scale)?;
@@ -643,42 +686,6 @@ mod windows_impl {
         *last_reported = Some(signature);
     }
 
-    fn detect_town_icon(raw_data: &[u8], row_pitch: usize, region: DetectionRegion) -> bool {
-        if region.width < 2 || region.height < 1 {
-            return false;
-        }
-
-        let y_end = region.y + region.height;
-        let x_end = region.x + region.width;
-
-        for y in region.y..y_end {
-            for x in region.x..x_end {
-                let Some(offset) = pixel_offset(raw_data, row_pitch, x, y) else {
-                    continue;
-                };
-
-                if !is_pure_cyan(&raw_data[offset..offset + 4]) {
-                    continue;
-                }
-
-                let right_match = x + 1 < x_end
-                    && pixel_offset(raw_data, row_pitch, x + 1, y).is_some_and(|right_offset| {
-                        is_pure_cyan(&raw_data[right_offset..right_offset + 4])
-                    });
-                let down_match = y + 1 < y_end
-                    && pixel_offset(raw_data, row_pitch, x, y + 1).is_some_and(|down_offset| {
-                        is_pure_cyan(&raw_data[down_offset..down_offset + 4])
-                    });
-
-                if right_match || down_match {
-                    return true;
-                }
-            }
-        }
-
-        false
-    }
-
     fn fixed_detection_region(width: usize, height: usize) -> DetectionRegion {
         let scale = height as f32 / SCALE_BASE_HEIGHT;
         let half_width = (120.0 * scale).round().max(1.0) as usize;
@@ -709,15 +716,6 @@ mod windows_impl {
         }
     }
 
-    fn pixel_offset(raw_data: &[u8], row_pitch: usize, x: usize, y: usize) -> Option<usize> {
-        let offset = y.checked_mul(row_pitch)?.checked_add(x.checked_mul(4)?)?;
-        (offset + 3 < raw_data.len()).then_some(offset)
-    }
-
-    fn is_pure_cyan(pixel: &[u8]) -> bool {
-        pixel.len() >= 4 && pixel[0] == 255 && pixel[1] == 255 && pixel[2] == 0
-    }
-
     fn set_thread_priority_high() {
         use windows::Win32::System::Threading::{
             GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
@@ -741,49 +739,8 @@ mod windows_impl {
         use super::*;
 
         #[test]
-        fn detect_town_icon_detects_cyan_pair() {
-            let width = 8;
-            let height = 8;
-            let row_pitch = width * 4;
-            let mut raw_data = vec![0u8; row_pitch * height];
-            let offset = pixel_offset(&raw_data, row_pitch, 2, 2).unwrap();
-            raw_data[offset] = 255;
-            raw_data[offset + 1] = 255;
-            raw_data[offset + 2] = 0;
-            let right_offset = pixel_offset(&raw_data, row_pitch, 3, 2).unwrap();
-            raw_data[right_offset] = 255;
-            raw_data[right_offset + 1] = 255;
-            raw_data[right_offset + 2] = 0;
-
-            assert!(detect_town_icon(
-                &raw_data,
-                row_pitch,
-                DetectionRegion {
-                    x: 0,
-                    y: 0,
-                    width,
-                    height,
-                }
-            ));
-        }
-
-        #[test]
-        fn detect_town_icon_returns_false_when_no_pair_exists() {
-            let width = 8;
-            let height = 8;
-            let row_pitch = width * 4;
-            let raw_data = vec![0u8; row_pitch * height];
-
-            assert!(!detect_town_icon(
-                &raw_data,
-                row_pitch,
-                DetectionRegion {
-                    x: 0,
-                    y: 0,
-                    width,
-                    height,
-                }
-            ));
+        fn town_tag_id_is_500() {
+            assert_eq!(TOWN_TAG_ID, 500);
         }
 
         #[test]

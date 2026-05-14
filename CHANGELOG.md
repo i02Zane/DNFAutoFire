@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.1] - 2026-05-14
+- 调整职业自动识别的城镇判定，改为识别右上角 id 为 500 的 AprilTag
+
 ## [0.5.0] - 2026-05-11
 - 完成前后端架构收口，统一配置、运行态、事件 revision 和跨端 DTO 契约
 - 优化按键连发：提升切换连发状态同步、前台窗口门禁、输入稳定性和后端键位校验
