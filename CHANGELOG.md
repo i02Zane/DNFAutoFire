@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.2] - 2026-06-11
+- 增加新职业：蓝拳使者(女)、破浪者
+
 ## [0.5.1] - 2026-05-14
 - 调整职业自动识别的城镇判定，改为识别右上角 id 为 500 的 AprilTag
 

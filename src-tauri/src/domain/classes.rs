@@ -261,7 +261,7 @@ pub(crate) const CLASS_CATEGORIES: &[ClassCategory] = &[
             },
             ClassInfo {
                 id: "male_priest_monk",
-                name: "蓝拳使者",
+                name: "蓝拳使者(男)",
                 detection_index: 39,
             },
             ClassInfo {
@@ -298,6 +298,11 @@ pub(crate) const CLASS_CATEGORIES: &[ClassCategory] = &[
                 id: "female_priest_mistress",
                 name: "除恶者",
                 detection_index: 45,
+            },
+            ClassInfo {
+                id: "female_priest_infighter",
+                name: "蓝拳使者(女)",
+                detection_index: 69,
             },
         ],
     },
@@ -428,6 +433,16 @@ pub(crate) const CLASS_CATEGORIES: &[ClassCategory] = &[
                 id: "female_archer_chimera",
                 name: "奇美拉",
                 detection_index: 66,
+            },
+        ],
+    },
+    ClassCategory {
+        name: "帝国骑士",
+        classes: &[
+            ClassInfo {
+                id: "female_imperialknight_breaker",
+                name: "破浪者",
+                detection_index: 70,
             },
         ],
     },
