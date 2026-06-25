@@ -274,6 +274,11 @@ pub(crate) const CLASS_CATEGORIES: &[ClassCategory] = &[
                 name: "惩戒者",
                 detection_index: 41,
             },
+            ClassInfo {
+                id: "male_priest_crusader_fight",
+                name: "光明骑士(审判)",
+                detection_index: 71,
+            },
         ],
     },
     ClassCategory {
